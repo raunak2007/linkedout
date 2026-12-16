@@ -68,9 +68,9 @@ scripts/record-demo.sh +1XXXXXXXXXX   # your Keiki line's number
 
 ## Demo script
 
-1. `find me recruiters at Anthropic`
+1. `find me recruiters at Anthropic in the US`
 2. `tell me about the second one`
-3. `get her work email`
+3. `get their work email`
 4. `what's Anthropic hiring for right now?`
 5. `write a short cold email asking about new-grad ML roles. I'm a CMU CS student who built <your project>`
 

@@ -9,3 +9,5 @@ next-env.d.ts
 .DS_Store
 demo/
 keiki.json.bak
+keiki.json
+AGENTS.md
