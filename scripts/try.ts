@@ -33,11 +33,19 @@ const oneShot = process.argv.slice(2).join(' ').trim()
 if (oneShot) {
   await send(oneShot)
 } else {
-  const rl = createInterface({ input: process.stdin, output: process.stdout })
-  for (;;) {
-    const line = (await rl.question('you: ')).trim()
-    if (!line || line === 'exit') break
-    await send(line)
+  const rl = createInterface({ input: process.stdin, output: process.stdout, terminal: process.stdin.isTTY })
+  rl.setPrompt('you: ')
+  rl.prompt()
+  for await (const raw of rl) {
+    const line = raw.trim()
+    if (line === 'exit') break
+    if (line) {
+      if (!process.stdin.isTTY) console.log(line)
+      rl.pause()
+      await send(line)
+      rl.resume()
+    }
+    rl.prompt()
   }
   rl.close()
 }
