@@ -1,3 +1,4 @@
+import { writeFileSync } from 'node:fs'
 import { createKeikiHandler } from '@onkeiki/ai-sdk'
 import { waitUntil } from '@vercel/functions'
 import { stepCountIs, streamText } from 'ai'
@@ -14,6 +15,7 @@ export const POST = createKeikiHandler({
   onTurn: async ({ turn, client, instructions: keikiInstructions, messages, tools, prepareStep, abortSignal }) => {
     // Tapback the message so the user knows it landed. Reactions do not count as outbound messages.
     const last = turn.messages.at(-1)
+    console.log(`\n📱 user: ${last?.text ?? ''}`)
     if (last?.messageId) {
       void client.action({ action: 'react', messageId: last.messageId, emoji: 'like' }, { idempotencyKey: `${turn.turnId}-ack` }).catch(() => {})
     }
@@ -39,6 +41,16 @@ export const POST = createKeikiHandler({
       stopWhen: stepCountIs(12),
       prepareStep,
       abortSignal,
+      onStepFinish: ({ toolCalls }) => {
+        for (const call of toolCalls) {
+          if (!call.toolName.startsWith('keiki')) console.log(`🔧 ${call.toolName} ${JSON.stringify(call.input)}`)
+        }
+      },
+      onFinish: ({ text }) => {
+        if (text) console.log(`💬 LinkedOut: ${text.length > 140 ? text.slice(0, 140) + '…' : text}`)
+        // Lets scripts/record-demo.sh know the reply is out.
+        if (process.env.DEMO_MARKER) writeFileSync(process.env.DEMO_MARKER, String(Date.now()))
+      },
     })
   },
 })

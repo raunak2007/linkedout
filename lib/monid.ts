@@ -52,7 +52,7 @@ export async function runMonid(provider: string, endpoint: string, input: RunInp
     throw new MonidError(`${endpoint} returned ${http}: ${detail}`, http)
   }
   if (process.env.MONID_LOG === '1') {
-    console.log(`[monid] ${provider}${endpoint} ${run.status} $${run.price?.amount?.value ?? '?'} ${Date.now() - started}ms`)
+    console.log(`   ↳ monid ${provider}${endpoint}  $${run.price?.amount?.value ?? "?"}  ${((Date.now() - started) / 1000).toFixed(1)}s`)
   }
   return run.output
 }

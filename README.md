@@ -56,6 +56,16 @@ npx @onkeiki/cli init --dispatch-url https://<tunnel>/api/keiki   # terminal 3: 
 
 To deploy instead: push to Vercel, set the same env vars there and rerun `init` with your `https://<app>.vercel.app/api/keiki` URL.
 
+## Record the demo automatically
+
+```sh
+npx @onkeiki/cli init          # once: sign in, pick or create the agent
+scripts/serve.sh               # app + tunnel, points the agent at the tunnel
+scripts/record-demo.sh +1XXXXXXXXXX   # your Keiki line's number
+```
+
+`record-demo.sh` puts Messages beside a live log of the agent's tool calls, sends each demo text from the Messages app, waits for the agent to finish each reply and records the screen. The chat list is cropped out. The finished clip goes to `demo/linkedout-demo.mp4` and is sped up to fit X's 140-second limit if needed.
+
 ## Demo script
 
 1. `find me recruiters at Anthropic`
