@@ -57,9 +57,6 @@ tell application "Terminal"
   do script "clear; printf '\\\\033[1mLinkedOut live log\\\\033[0m  (Keiki → agent → Monid free endpoints)\\\\n\\\\n'; tail -n 0 -f '$PWD/demo/server.log' | grep --line-buffered -E '📱|🔧|↳|💬'"
   delay 0.5
   set bounds of front window to {$MSG_RIGHT, $SY, $((SX + SW)), $BOTTOM}
-  try
-    set font size of current settings of selected tab of front window to 13
-  end try
 end tell
 tell application "Messages" to activate
 EOF

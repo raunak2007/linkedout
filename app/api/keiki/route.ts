@@ -1,5 +1,5 @@
 import { writeFileSync } from 'node:fs'
-import { createKeikiHandler } from '@onkeiki/ai-sdk'
+import { createKeikiHandler, keikiDelivered } from '@onkeiki/ai-sdk'
 import { waitUntil } from '@vercel/functions'
 import { stepCountIs, streamText } from 'ai'
 import { instructions, model } from '@/lib/agent'
@@ -33,21 +33,28 @@ export const POST = createKeikiHandler({
       }
     }
 
+    const ownTools = makeTools({ busy })
     return streamText({
       model,
       instructions: [instructions, keikiInstructions].filter(Boolean).join('\n\n'),
       messages,
-      tools: { ...(await tools()), ...makeTools({ busy }) },
-      stopWhen: stepCountIs(12),
+      tools: { ...(await tools()), ...ownTools },
+      // Stop once the reply tool has delivered, so no follow-up text gets sent as an extra message.
+      stopWhen: [stepCountIs(12), keikiDelivered],
       prepareStep,
       abortSignal,
-      onStepFinish: ({ toolCalls }) => {
+      onStepFinish: ({ toolCalls, text }) => {
+        // Plain text from the model is delivered as a message too.
+        if (text.trim()) console.log(`💬 LinkedOut: ${text.trim().replace(/\n+/g, ' / ')}`)
         for (const call of toolCalls) {
-          if (!call.toolName.startsWith('keiki')) console.log(`🔧 ${call.toolName} ${JSON.stringify(call.input)}`)
+          const input = call.input as Record<string, unknown>
+          if (call.toolName in ownTools) console.log(`🔧 ${call.toolName} ${JSON.stringify(input)}`)
+          else if (call.toolName === 'reply' && typeof input?.text === 'string') {
+            console.log(`💬 LinkedOut: ${input.text.replace(/\n+/g, ' / ')}`)
+          }
         }
       },
-      onFinish: ({ text }) => {
-        if (text) console.log(`💬 LinkedOut: ${text.length > 140 ? text.slice(0, 140) + '…' : text}`)
+      onFinish: () => {
         // Lets scripts/record-demo.sh know the reply is out.
         if (process.env.DEMO_MARKER) writeFileSync(process.env.DEMO_MARKER, String(Date.now()))
       },
