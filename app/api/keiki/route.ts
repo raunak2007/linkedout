@@ -1,7 +1,7 @@
 import { writeFileSync } from 'node:fs'
 import { createKeikiHandler, keikiDelivered } from '@onkeiki/ai-sdk'
 import { waitUntil } from '@vercel/functions'
-import { stepCountIs, streamText } from 'ai'
+import { stepCountIs, streamText, type ModelMessage } from 'ai'
 import { instructions, model } from '@/lib/agent'
 import { makeTools } from '@/lib/tools'
 
@@ -33,11 +33,14 @@ export const POST = createKeikiHandler({
       }
     }
 
+    // Texting the join code again starts a fresh conversation: the model only sees what came after it.
+    const fresh = sinceLastJoinCode(messages)
+
     const ownTools = makeTools({ busy })
     return streamText({
       model,
       instructions: [instructions, keikiInstructions].filter(Boolean).join('\n\n'),
-      messages,
+      messages: fresh,
       tools: { ...(await tools()), ...ownTools },
       // Stop once the reply tool has delivered, so no follow-up text gets sent as an extra message.
       stopWhen: [stepCountIs(12), keikiDelivered],
@@ -61,3 +64,18 @@ export const POST = createKeikiHandler({
     })
   },
 })
+
+const JOIN_CODE = /^(\[[^\]]*\]\s*)?K-[A-Z0-9]{4,10}\s*$/
+
+function textOf(message: ModelMessage): string {
+  if (typeof message.content === 'string') return message.content
+  if (!Array.isArray(message.content)) return ''
+  return message.content.map((part) => ('text' in part && typeof part.text === 'string' ? part.text : '')).join('')
+}
+
+function sinceLastJoinCode(messages: ModelMessage[]): ModelMessage[] {
+  for (let i = messages.length - 1; i >= 0; i--) {
+    if (messages[i].role === 'user' && JOIN_CODE.test(textOf(messages[i]).trim())) return messages.slice(i)
+  }
+  return messages
+}

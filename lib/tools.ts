@@ -42,6 +42,7 @@ function trimProfile(output: unknown) {
   const p = ((output as { person?: Profile })?.person ?? output) as Profile
   return {
     name: p.name,
+    pronouns: 'not stated: refer to this person by name or as they/them',
     headline: p.headline,
     title: p.title,
     company: p.company,

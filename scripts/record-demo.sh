@@ -9,6 +9,7 @@
 # Before running: open the conversation with that number in Messages (send it "hi" once),
 # and give your terminal Screen Recording permission (System Settings > Privacy & Security).
 # macOS asks once for permission to control Messages and Terminal: allow it.
+# Set JOIN_CODE=K-XXXXXX to open with the join code: the agent greets you and forgets earlier history.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -24,11 +25,12 @@ if [ -n "$MSG_FILE" ]; then
   while IFS= read -r line; do [ -n "$line" ] && MESSAGES+=("$line"); done < "$MSG_FILE"
 else
   MESSAGES=(
+    "${JOIN_CODE:-}"
     "find me recruiters at Anthropic in the US"
     "tell me about the second one"
     "get their work email"
     "what's Anthropic hiring for right now?"
-    "write a short cold email asking about new-grad ML roles. I'm a CMU CS student who builds AI agents"
+    "write a short cold email asking about new-grad ML roles. I'm a CMU CS student, class of 2028, who builds AI agents"
   )
 fi
 
@@ -43,6 +45,20 @@ const top = f.size.height - (v.origin.y + v.size.height)
 REC_X=$((SX + SIDEBAR)); REC_W=$((SW - SIDEBAR)); HALF=$((REC_W * 11 / 20))
 MSG_RIGHT=$((REC_X + HALF)); BOTTOM=$((SY + SH))
 
+# Show the agent's conversation, and refuse to record if any other chat is on screen.
+digits() { tr -cd '0-9' <<<"$1" | tail -c 11; }
+open "imessage://$HANDLE"
+sleep 3
+check_chat() {
+  local shown
+  shown=$(osascript -e 'tell application "Messages" to get name of front window' 2>/dev/null || true)
+  if [ "$(digits "$shown" | tail -c 10)" != "$(digits "$HANDLE" | tail -c 10)" ]; then
+    echo "Messages is not showing the chat with $HANDLE, so nothing was recorded. Open that chat and run again."
+    exit 1
+  fi
+}
+check_chat
+
 echo "Laying out windows…"
 osascript <<EOF
 tell application "Messages"
@@ -54,13 +70,14 @@ EOF
 # The live log, filtered to the readable lines the route and Monid client print.
 osascript <<EOF
 tell application "Terminal"
-  do script "clear; printf '\\\\033[1mLinkedOut live log\\\\033[0m  (Keiki → agent → Monid free endpoints)\\\\n\\\\n'; tail -n 0 -f '$PWD/demo/server.log' | grep --line-buffered -E '📱|🔧|↳|💬'"
+  do script "sleep 0.5; clear; printf '\\\\033[1mLinkedOut live log\\\\033[0m  (Keiki → agent → Monid free endpoints)\\\\n\\\\n'; tail -n 0 -f '$PWD/demo/server.log' | grep --line-buffered -E '📱|🔧|↳|💬'"
   delay 0.5
   set bounds of front window to {$MSG_RIGHT, $SY, $((SX + SW)), $BOTTOM}
 end tell
 tell application "Messages" to activate
 EOF
 sleep 2
+check_chat
 
 send_imessage() {
   osascript - "$HANDLE" "$1" <<'EOF'
@@ -83,6 +100,7 @@ trap 'kill -INT $REC_PID 2>/dev/null || true' EXIT
 sleep 3
 
 for msg in "${MESSAGES[@]}"; do
+  [ -n "$msg" ] || continue
   echo "→ $msg"
   before=$(marker_time)
   send_imessage "$msg"
@@ -95,7 +113,7 @@ for msg in "${MESSAGES[@]}"; do
   sleep 7
 done
 
-sleep 3
+sleep 15   # let the last reply finish arriving
 kill -INT $REC_PID; wait $REC_PID 2>/dev/null || true
 trap - EXIT
 
