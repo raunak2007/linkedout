@@ -42,7 +42,7 @@ function trimProfile(output: unknown) {
   const p = ((output as { person?: Profile })?.person ?? output) as Profile
   return {
     name: p.name,
-    pronouns: 'not stated: refer to this person by name or as they/them',
+    pronouns: 'unknown (do not state any; use their name or they/them)',
     headline: p.headline,
     title: p.title,
     company: p.company,
@@ -149,8 +149,8 @@ export function makeTools(hooks: Hooks = {}) {
     }),
 
     read_page: tool({
-      description: 'Read the text of up to 3 web pages (company careers or about page, a blog post, an article).',
-      inputSchema: z.object({ urls: z.array(z.string()).min(1).max(3) }),
+      description: 'Read the text of up to 2 web pages (company careers or about page, a blog post, an article).',
+      inputSchema: z.object({ urls: z.array(z.string()).min(1).max(2) }),
       execute: ({ urls }) =>
         guarded(hooks, async () => {
           const out = (await runMonid('tinyfish', '/free/fetch', { body: { urls, format: 'markdown' } })) as {
@@ -158,7 +158,7 @@ export function makeTools(hooks: Hooks = {}) {
             errors?: unknown[]
           }
           return {
-            pages: (out?.results ?? []).map((r) => ({ url: r.url, title: r.title, text: r.text?.slice(0, 4000) })),
+            pages: (out?.results ?? []).map((r) => ({ url: r.url, title: r.title, text: r.text?.slice(0, 2500) })),
             errors: out?.errors,
           }
         }),

@@ -1,21 +1,33 @@
 import { writeFileSync } from 'node:fs'
-import { createKeikiHandler, keikiDelivered } from '@onkeiki/ai-sdk'
+import { createKeikiHandler } from '@onkeiki/ai-sdk'
 import { waitUntil } from '@vercel/functions'
-import { stepCountIs, streamText, type ModelMessage } from 'ai'
-import { instructions, model } from '@/lib/agent'
+import { stepCountIs, streamText } from 'ai'
+import { instructions, MAX_OUTPUT_TOKENS, MAX_STEPS, model } from '@/lib/agent'
+import { checkConversation, checkGlobal, compactMessages } from '@/lib/guard'
 import { makeTools } from '@/lib/tools'
 
-// Monid lookups can take up to a minute each; give a turn room to run several.
+// Monid lookups can take up to a minute each; give a turn room to run a few.
 export const maxDuration = 300
 
-// Keiki POSTs one signed turn per inbound message. The handler verifies it,
-// acknowledges right away and keeps the model running with waitUntil.
+// Keiki POSTs one signed turn per inbound message. The handler verifies it, acknowledges right away and keeps the
+// model running with waitUntil. Returning nothing completes the turn without a model call.
 export const POST = createKeikiHandler({
   waitUntil,
-  onTurn: async ({ turn, client, instructions: keikiInstructions, messages, tools, prepareStep, abortSignal }) => {
-    // Tapback the message so the user knows it landed. Reactions do not count as outbound messages.
+  onTurn: async ({ turn, client, messages, prepareStep, abortSignal }) => {
     const last = turn.messages.at(-1)
-    console.log(`\n📱 user: ${last?.text ?? ''}`)
+    console.log(`\n📱 user: ${(last?.text ?? '').slice(0, 200)}`)
+
+    // Spend limits first: a blocked text costs no model tokens.
+    const verdict = checkConversation(turn)
+    const global = verdict.ok ? await checkGlobal() : verdict
+    const blocked = !verdict.ok ? verdict : !global.ok ? global : undefined
+    if (blocked) {
+      console.log('⛔ rate limited')
+      if (blocked.notice) await client.message(blocked.notice, { idempotencyKey: `${turn.turnId}-limit` })
+      return
+    }
+
+    // Tapback the message so the user knows it landed. Reactions do not count as outbound messages.
     if (last?.messageId) {
       void client.action({ action: 'react', messageId: last.messageId, emoji: 'like' }, { idempotencyKey: `${turn.turnId}-ack` }).catch(() => {})
     }
@@ -33,49 +45,27 @@ export const POST = createKeikiHandler({
       }
     }
 
-    // Texting the join code again starts a fresh conversation: the model only sees what came after it.
-    const fresh = sinceLastJoinCode(messages)
-
     const ownTools = makeTools({ busy })
+    // Only our own tools and instructions: Keiki's extra channel tools and instructions would add tokens to every step.
+    // Plain text from the model is delivered as the reply.
     return streamText({
       model,
-      instructions: [instructions, keikiInstructions].filter(Boolean).join('\n\n'),
-      messages: fresh,
-      tools: { ...(await tools()), ...ownTools },
-      // Stop once the reply tool has delivered, so no follow-up text gets sent as an extra message.
-      stopWhen: [stepCountIs(12), keikiDelivered],
+      instructions,
+      messages: compactMessages(messages),
+      tools: ownTools,
+      maxOutputTokens: MAX_OUTPUT_TOKENS,
+      stopWhen: stepCountIs(MAX_STEPS),
       prepareStep,
       abortSignal,
       onStepFinish: ({ toolCalls, text }) => {
-        // Plain text from the model is delivered as a message too.
+        for (const call of toolCalls) console.log(`🔧 ${call.toolName} ${JSON.stringify(call.input)}`)
         if (text.trim()) console.log(`💬 LinkedOut: ${text.trim().replace(/\n+/g, ' / ')}`)
-        for (const call of toolCalls) {
-          const input = call.input as Record<string, unknown>
-          if (call.toolName in ownTools) console.log(`🔧 ${call.toolName} ${JSON.stringify(input)}`)
-          else if (call.toolName === 'reply' && typeof input?.text === 'string') {
-            console.log(`💬 LinkedOut: ${input.text.replace(/\n+/g, ' / ')}`)
-          }
-        }
       },
-      onFinish: () => {
-        // Lets scripts/record-demo.sh know the reply is out.
+      onFinish: ({ totalUsage }) => {
+        console.log(`   tokens in ${totalUsage.inputTokens ?? '?'} / out ${totalUsage.outputTokens ?? '?'}`)
+        // Lets scripts/record-demo.sh know the reply is out (local only; Vercel's filesystem is read-only).
         if (process.env.DEMO_MARKER) writeFileSync(process.env.DEMO_MARKER, String(Date.now()))
       },
     })
   },
 })
-
-const JOIN_CODE = /^(\[[^\]]*\]\s*)?K-[A-Z0-9]{4,10}\s*$/
-
-function textOf(message: ModelMessage): string {
-  if (typeof message.content === 'string') return message.content
-  if (!Array.isArray(message.content)) return ''
-  return message.content.map((part) => ('text' in part && typeof part.text === 'string' ? part.text : '')).join('')
-}
-
-function sinceLastJoinCode(messages: ModelMessage[]): ModelMessage[] {
-  for (let i = messages.length - 1; i >= 0; i--) {
-    if (messages[i].role === 'user' && JOIN_CODE.test(textOf(messages[i]).trim())) return messages.slice(i)
-  }
-  return messages
-}
