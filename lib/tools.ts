@@ -1,11 +1,22 @@
 import { tool } from 'ai'
 import { z } from 'zod'
-import { MonidError, runMonid } from './monid'
+import { fileName, toCsv, toVCard, ungrounded, type Lead } from './files'
+import { MonidError, runMonid, type RunReport } from './monid'
 
-// Every tool runs a free Monid endpoint, so the agent costs $0 in data per text.
+// Every tool runs a free Monid endpoint, so data is billed at $0 per text.
 // Tools return { found: false } or { error } instead of throwing, so the model can retry another way.
 
-type Hooks = { busy?: () => () => void }
+export type OutFile = { filename: string; contentType: string; text: string }
+
+type Hooks = {
+  busy?: () => () => void
+  /** Called after every Monid call with what it was billed. */
+  onRun?: (report: RunReport) => void
+  /** Sends a file into the conversation; resolves false if it was not delivered. */
+  sendFile?: (file: OutFile) => Promise<boolean>
+  /** The conversation so far, used to check that files only contain details that were really found. */
+  conversation?: string
+}
 
 async function guarded<T>(hooks: Hooks, fn: () => Promise<T>): Promise<T | { found: false; note: string } | { error: string }> {
   const done = hooks.busy?.() ?? (() => {})
@@ -42,7 +53,7 @@ function trimProfile(output: unknown) {
   const p = ((output as { person?: Profile })?.person ?? output) as Profile
   return {
     name: p.name,
-    pronouns: 'unknown (do not state any; use their name or they/them)',
+    pronouns: PRONOUN_RULE,
     headline: p.headline,
     title: p.title,
     company: p.company,
@@ -56,8 +67,96 @@ function trimProfile(output: unknown) {
   }
 }
 
+const leadSchema = z.object({
+  name: z.string().min(1).max(120),
+  title: z.string().max(200).optional(),
+  company: z.string().max(200).optional(),
+  location: z.string().max(200).optional(),
+  linkedinUrl: z.string().max(300).optional(),
+  email: z.string().max(200).optional(),
+  emailVerified: z.boolean().optional().describe('true only if the email lookup said it was verified'),
+})
+
+/** Models sometimes send "" for a filter they mean to skip, which Monid rejects. */
+const present = (filters: Record<string, unknown>) =>
+  Object.fromEntries(Object.entries(filters).filter(([, v]) => v !== undefined && v !== ''))
+
+const PRONOUN_RULE = 'Nobody here has stated pronouns. Write their name or they/them/their. Do not write he, his, him, she or her.'
+
+const PROFILES_TO_COMPARE = 4
+
 export function makeTools(hooks: Hooks = {}) {
+  let found = hooks.conversation ?? ''
+  const run = async (provider: string, endpoint: string, input: Parameters<typeof runMonid>[2], timeoutMs?: number) => {
+    const output = await runMonid(provider, endpoint, input, { timeoutMs, onRun: hooks.onRun })
+    found += '\n' + JSON.stringify(output)
+    return output
+  }
+  const deliver = async (leads: Lead[], file: OutFile) => {
+    const missing = leads.flatMap((l) => ungrounded(l, found))
+    if (missing.length) return { error: `Not sent. These were never found in this chat: ${missing.join(', ')}. Look them up first or leave them out.` }
+    if (!hooks.sendFile) return { error: 'Files cannot be sent here.' }
+    return (await hooks.sendFile(file)) ? { sent: file.filename } : { error: 'The file could not be delivered.' }
+  }
+
   return {
+    find_best_contact: tool({
+      description:
+        'Work out WHO the user should contact at a company for a specific goal. Searches people, reads the full profiles of ' +
+        `the top ${PROFILES_TO_COMPARE} at once and returns them side by side, so you can pick one and rule the others out. ` +
+        'Use it for "who should I talk to at X about Y" or "right person for Y". Do not call find_people or get_profile as well.',
+      inputSchema: z.object({
+        company: z.string().describe('Full current employer name'),
+        title: z.string().describe("Job title most likely to own this goal, e.g. 'University Recruiter'. Keep it short."),
+        location: z.string().optional(),
+      }),
+      execute: (input) =>
+        guarded(hooks, async () => {
+          const search = (filters: Record<string, string | undefined>) =>
+            run('sft', '/free/linkedin/search', { body: { ...present(filters), limit: 8 } }).then(people, (err) => {
+              if (err instanceof MonidError && err.status === 404) return []
+              throw err
+            })
+          let matches = await search(input)
+          // Niche titles often match nobody. Widen once, to the last word of the title ("University Recruiter" -> "Recruiter").
+          const broader = input.title.trim().split(/\s+/).at(-1)!
+          if (!matches.length && broader !== input.title.trim()) matches = await search({ company: input.company, title: broader })
+          const shortlist = matches.filter((p) => p.linkedinUrl).slice(0, PROFILES_TO_COMPARE)
+          if (!shortlist.length) return { found: false as const, note: 'Nobody matched. Try a broader title.' }
+          const candidates = await Promise.all(
+            shortlist.map(async (person) => {
+              try {
+                const { bio, headline, experience } = trimProfile(
+                  await run('sft', '/free/linkedin/enrich', { body: { url: person.linkedinUrl } }),
+                )
+                return { ...person, headline, bio: bio?.slice(0, 400), experience: experience?.slice(0, 3) }
+              } catch {
+                return { ...person, note: 'Full profile unavailable; judge on title only and say so.' }
+              }
+            }),
+          )
+          return { writingRule: PRONOUN_RULE, candidates, alsoMatched: matches.length - shortlist.length }
+        }),
+    }),
+
+    save_contact: tool({
+      description:
+        'Text the user a contact card (.vcf) they can tap to save to their phone. Use when they say "save them" or "send me ' +
+        'their contact". Only pass details already found in this chat.',
+      inputSchema: leadSchema,
+      execute: (lead) =>
+        guarded(hooks, () => deliver([lead], { filename: fileName(lead.name, 'vcf'), contentType: 'text/vcard', text: toVCard(lead) })),
+    }),
+
+    export_leads: tool({
+      description:
+        'Text the user a CSV of people found in this chat, ready for a spreadsheet or CRM. Use for "export", "send me the list". ' +
+        'Only pass people and details already found in this chat. Copy each title and linkedinUrl exactly as shown earlier.',
+      inputSchema: z.object({ leads: z.array(leadSchema).min(1).max(25) }),
+      execute: ({ leads }) =>
+        guarded(hooks, () => deliver(leads, { filename: 'linkedout-leads.csv', contentType: 'text/csv', text: toCsv(leads) })),
+    }),
+
     find_people: tool({
       description:
         'Search public LinkedIn profiles by current title, company, location and/or keywords (at least one). ' +
@@ -72,9 +171,9 @@ export function makeTools(hooks: Hooks = {}) {
       }),
       execute: (input) =>
         guarded(hooks, async () => {
-          const body = Object.fromEntries(Object.entries(input).filter(([, v]) => v !== undefined && v !== ''))
+          const body = present(input)
           if (!body.limit) body.limit = 6
-          return { people: people(await runMonid('sft', '/free/linkedin/search', { body })) }
+          return { people: people(await run('sft', '/free/linkedin/search', { body })) }
         }),
     }),
 
@@ -90,7 +189,7 @@ export function makeTools(hooks: Hooks = {}) {
       execute: ({ description, limit }) =>
         guarded(hooks, async () => ({
           people: people(
-            await runMonid('sft', '/free/people/search-by-description', { body: { description, limit: limit ?? 6 } }),
+            await run('sft', '/free/people/search-by-description', { body: { description, limit: limit ?? 6 } }),
           ),
         })),
     }),
@@ -101,7 +200,7 @@ export function makeTools(hooks: Hooks = {}) {
         'education and skills. Use it before writing a personalized intro, or when asked about someone.',
       inputSchema: z.object({ url: z.string().describe('https://www.linkedin.com/in/<handle>') }),
       execute: ({ url }) =>
-        guarded(hooks, async () => trimProfile(await runMonid('sft', '/free/linkedin/enrich', { body: { url } }))),
+        guarded(hooks, async () => trimProfile(await run('sft', '/free/linkedin/enrich', { body: { url } }))),
     }),
 
     find_work_email: tool({
@@ -120,7 +219,7 @@ export function makeTools(hooks: Hooks = {}) {
           const body = input.url
             ? { url: input.url }
             : { firstName: input.firstName, lastName: input.lastName, companyDomain: input.companyDomain }
-          return (await runMonid('sft', '/free/people/enrich', { body }, 150_000)) as Record<string, unknown>
+          return (await run('sft', '/free/people/enrich', { body }, 150_000)) as Record<string, unknown>
         }),
     }),
 
@@ -134,7 +233,7 @@ export function makeTools(hooks: Hooks = {}) {
       }),
       execute: ({ query, news }) =>
         guarded(hooks, async () => {
-          const out = (await runMonid('tinyfish', '/free/search', {
+          const out = (await run('tinyfish', '/free/search', {
             queryParams: { query, ...(news ? { domain_type: 'news' } : {}) },
           })) as { results?: Array<Record<string, unknown>> }
           const results = (out?.results ?? []).slice(0, 6).map(({ title, url, snippet, site_name, published_date, date }) => ({
@@ -153,7 +252,7 @@ export function makeTools(hooks: Hooks = {}) {
       inputSchema: z.object({ urls: z.array(z.string()).min(1).max(2) }),
       execute: ({ urls }) =>
         guarded(hooks, async () => {
-          const out = (await runMonid('tinyfish', '/free/fetch', { body: { urls, format: 'markdown' } })) as {
+          const out = (await run('tinyfish', '/free/fetch', { body: { urls, format: 'markdown' } })) as {
             results?: Array<{ url?: string; title?: string; text?: string }>
             errors?: unknown[]
           }

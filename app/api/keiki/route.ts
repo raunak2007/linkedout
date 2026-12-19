@@ -2,8 +2,9 @@ import { writeFileSync } from 'node:fs'
 import { createKeikiHandler } from '@onkeiki/ai-sdk'
 import { waitUntil } from '@vercel/functions'
 import { stepCountIs, streamText } from 'ai'
-import { instructions, MAX_OUTPUT_TOKENS, MAX_STEPS, model } from '@/lib/agent'
-import { checkConversation, checkGlobal, compactMessages } from '@/lib/guard'
+import { FALLBACK, instructions, MAX_OUTPUT_TOKENS, MAX_STEPS, model } from '@/lib/agent'
+import { checkConversation, checkGlobal, compactMessages, JOIN_CODE, textOf } from '@/lib/guard'
+import { addUsage, formatReceipt, getUsage, isReceiptRequest, resetUsage } from '@/lib/receipt'
 import { makeTools } from '@/lib/tools'
 
 // Monid lookups can take up to a minute each; give a turn room to run a few.
@@ -27,6 +28,15 @@ export const POST = createKeikiHandler({
       return
     }
 
+    // A receipt is arithmetic, so it skips the model.
+    const text = (last?.text ?? '').trim()
+    if (isReceiptRequest(text)) {
+      await client.message(formatReceipt(await getUsage(turn.conversationId)), { idempotencyKey: `${turn.turnId}-receipt` })
+      if (process.env.DEMO_MARKER) writeFileSync(process.env.DEMO_MARKER, String(Date.now()))
+      return
+    }
+    if (JOIN_CODE.test(text)) await resetUsage(turn.conversationId).catch(() => {})
+
     // Tapback the message so the user knows it landed. Reactions do not count as outbound messages.
     if (last?.messageId) {
       void client.action({ action: 'react', messageId: last.messageId, emoji: 'like' }, { idempotencyKey: `${turn.turnId}-ack` }).catch(() => {})
@@ -45,13 +55,31 @@ export const POST = createKeikiHandler({
       }
     }
 
-    const ownTools = makeTools({ busy })
+    // Accounting must never break a reply.
+    const track = (delta: Parameters<typeof addUsage>[1]) => waitUntil(addUsage(turn.conversationId, delta).catch(() => {}))
+    let files = 0
+    const compact = compactMessages(messages)
+    const ownTools = makeTools({
+      busy,
+      conversation: compact.map(textOf).join('\n'),
+      onRun: ({ ok, costUsd }) => track({ calls: 1, failed: ok ? 0 : 1, dataUsd: costUsd }),
+      sendFile: async ({ filename, contentType, text }) => {
+        const sent = await client.sendFile({
+          data: new TextEncoder().encode(text),
+          filename,
+          contentType,
+          idempotencyKey: `${turn.turnId}-file-${files++}`,
+        })
+        if (!sent.ok) console.log(`⚠️ file not sent: ${sent.code} ${sent.status}`)
+        return sent.ok
+      },
+    })
     // Only our own tools and instructions: Keiki's extra channel tools and instructions would add tokens to every step.
     // Plain text from the model is delivered as the reply.
     return streamText({
       model,
       instructions,
-      messages: compactMessages(messages),
+      messages: compact,
       tools: ownTools,
       maxOutputTokens: MAX_OUTPUT_TOKENS,
       stopWhen: stepCountIs(MAX_STEPS),
@@ -61,7 +89,12 @@ export const POST = createKeikiHandler({
         for (const call of toolCalls) console.log(`🔧 ${call.toolName} ${JSON.stringify(call.input)}`)
         if (text.trim()) console.log(`💬 LinkedOut: ${text.trim().replace(/\n+/g, ' / ')}`)
       },
-      onFinish: ({ totalUsage }) => {
+      onFinish: async ({ totalUsage, steps }) => {
+        track({ tokensIn: totalUsage.inputTokens ?? 0, tokensOut: totalUsage.outputTokens ?? 0 })
+        if (!abortSignal.aborted && !steps.some((step) => step.text.trim())) {
+          console.log('⚠️ empty reply, sending the fallback')
+          await client.message(FALLBACK, { idempotencyKey: `${turn.turnId}-fallback` })
+        }
         console.log(`   tokens in ${totalUsage.inputTokens ?? '?'} / out ${totalUsage.outputTokens ?? '?'}`)
         // Lets scripts/record-demo.sh know the reply is out (local only; Vercel's filesystem is read-only).
         if (process.env.DEMO_MARKER) writeFileSync(process.env.DEMO_MARKER, String(Date.now()))

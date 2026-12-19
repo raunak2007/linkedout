@@ -1,38 +1,58 @@
 # LinkedOut
 
-**Kill LinkedIn Premium.** LinkedOut is an agent you text on iMessage. It finds the right people, reads their full profiles, gets their work email and writes the intro: the things people pay Premium and Sales Navigator $40–$100/month for.
+**Killed: LinkedIn Sales Navigator, [$119.99/month](https://business.linkedin.com/sell/sales-navigator/compare-plans).**
+
+Sales Navigator gives you a list of people. LinkedOut tells you **which one to contact**. Text it a goal over iMessage and it reads the top profiles side by side, picks one, says why it ruled out the others, finds a work email, writes the intro and sends you a contact card to tap and save.
+
+```
+you:  who should I talk to at Anthropic about new-grad ML roles?
+you:  get their work email
+you:  save them to my contacts          → a .vcf card in the thread
+you:  export everyone you compared      → a .csv in the thread
+you:  write them a short cold email
+you:  receipt
+```
+
+**Measured on that exact conversation** (terminal run, live data, Dec 19, 2026): 8 Monid calls, 0 failed, **$0.00** in data, and 48,315 Claude Haiku 5.5 tokens.
 
 Built for the *We Kill Hackathon* with [Keiki](https://onkeiki.com) (iMessage) and [Monid](https://monid.ai) (data).
 
-## What Premium charges for vs. what you text
+## What Sales Navigator charges for vs. what you text
 
-| You pay LinkedIn for | Text LinkedOut |
+| Sales Navigator | Text LinkedOut |
 |---|---|
-| Sales Navigator people search | "ML engineers at Anthropic in SF" |
-| Full profiles past the paywall | "tell me about the second one" |
-| InMail credits | "get her email" → a verified work email, if public sources have one |
-| Account insights | "what's Anthropic been up to? any hiring news?" |
-| Writing the message | "write me a connection note" / "draft a cold email asking for a referral" |
+| People search | "ML engineers at Anthropic in SF" |
+| Working out who to contact: you open each profile | "who should I talk to at Stripe about a data role?" → one pick, with reasons |
+| Full profiles | "tell me about the second one" |
+| 50 InMail credits a month | "get their email" → a work email if public sources have one, marked verified or not |
+| Lead lists | "export them" → a CSV file in the thread |
+| Account research | "what's Anthropic been up to? any hiring news?" |
 
-Every data call goes to a **free** Monid endpoint, so the data costs $0 per text. You pay only for the model.
+**What it does not replace:** saved-lead alerts, CRM sync, TeamLink and sending InMail inside LinkedIn. It never sends anything to the people it finds; you do.
+
+Every data call goes to a **free** Monid endpoint, so data is billed at $0. Whoever hosts the agent pays for the model. Text `receipt` to see the calls, failures, billed cost and tokens measured for your chat.
 
 ## How it works
 
 ```
 iMessage ──▶ Keiki ──signed turn──▶ /api/keiki (Next.js + AI SDK 7)
                                       │  model picks tools
+                                      ├─ find_best_contact        1 search + up to 4 profiles in parallel
                                       ├─ find_people              Monid sft /free/linkedin/search
                                       ├─ describe_and_find_people Monid sft /free/people/search-by-description
                                       ├─ get_profile              Monid sft /free/linkedin/enrich
                                       ├─ find_work_email          Monid sft /free/people/enrich
                                       ├─ web_search               Monid tinyfish /free/search
-                                      └─ read_page                Monid tinyfish /free/fetch
+                                      ├─ read_page                Monid tinyfish /free/fetch
+                                      └─ save_contact, export_leads   .vcf / .csv sent through Keiki
            ◀── reply text ── Keiki ◀──┘
 ```
 
 - `app/api/keiki/route.ts`: receives each turn, sends a tapback right away, keeps the typing bubble up while lookups run, and streams the model's reply back through Keiki.
-- `lib/tools.ts`: the six tools. Each one returns `{ found: false }` or `{ error }` rather than throwing, so the model can retry another way.
-- `lib/monid.ts`: a ~50-line client for Monid's REST API (`POST /v1/run`, polling `/v1/runs/:id`).
+- `lib/tools.ts`: the nine tools. Each one returns `{ found: false }` or `{ error }` rather than throwing, so the model can retry another way.
+- `lib/files.ts`: contact cards and CSVs. A name, email or link that never appeared in the chat is refused, so a model slip can't put an invented address in your contacts.
+- `lib/receipt.ts`: usage per conversation, from the cost Monid reports for each run. Answering `receipt` uses no model tokens.
+- `lib/monid.ts`: a small client for Monid's REST API (`POST /v1/run`, polling `/v1/runs/:id`).
 - `lib/agent.ts`: the model and the texting rules: plain text, short, never invent people or emails.
 - `scripts/try.ts`: chat with the agent in your terminal without a phone.
 
@@ -41,6 +61,7 @@ iMessage ──▶ Keiki ──signed turn──▶ /api/keiki (Next.js + AI SDK
 ```sh
 cp .env.example .env.local      # add MONID_API_KEY and ANTHROPIC_API_KEY (or OPENAI_API_KEY)
 npm install
+npm test                        # no keys or network needed
 npm run try                     # chat in the terminal first
 ```
 
@@ -68,15 +89,15 @@ scripts/record-demo.sh +1XXXXXXXXXX   # your Keiki line's number
 
 ## Demo script
 
-1. `find me recruiters at Anthropic in the US`
-2. `tell me about the second one`
-3. `get their work email`
-4. `what's Anthropic hiring for right now?`
-5. `write a short cold email asking about new-grad ML roles. I'm a CMU CS student who built <your project>`
+1. `who should I talk to at Anthropic about new-grad ML roles?`
+2. `get their work email`
+3. `save them to my contacts`
+4. `write them a short cold email. I'm a CMU CS student, class of 2028, who builds AI agents`
+5. `receipt`
 
 ## Limits
 
-Free Monid tiers are rate limited per workspace: LinkedIn search and profile lookups are 30/day each, email lookups 30/day, and all sft tools together 300/day. Web search allows 500/hour. Only public profile data is returned. The agent never guesses emails.
+Free Monid tiers are rate limited per workspace: LinkedIn search and profile lookups are 30/day each, email lookups 30/day, and all sft tools together 300/day. Each "who should I talk to" question uses one search and up to four profile lookups, so a workspace gets about seven a day. Web search allows 500/hour. Only public profile data is returned. The agent is told never to guess emails. Receipts are kept in Upstash Redis when it is configured, otherwise in memory until the server restarts.
 
 ## License
 

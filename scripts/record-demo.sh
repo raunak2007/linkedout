@@ -26,11 +26,11 @@ if [ -n "$MSG_FILE" ]; then
 else
   MESSAGES=(
     "${JOIN_CODE:-}"
-    "find me recruiters at Anthropic in the US"
-    "tell me about the second one"
+    "who should I talk to at Anthropic about new-grad ML roles?"
     "get their work email"
-    "what's Anthropic hiring for right now?"
-    "write a short cold email asking about new-grad ML roles. I'm a CMU CS student, class of 2028, who builds AI agents"
+    "save them to my contacts"
+    "write them a short cold email. I'm a CMU CS student, class of 2028, who builds AI agents"
+    "receipt"
   )
 fi
 

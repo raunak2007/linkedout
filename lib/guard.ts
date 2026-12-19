@@ -13,7 +13,7 @@ export const LIMITS = {
   perDay: num('LIMIT_PER_DAY', 25), // ...and per 24 hours
   globalPerDay: num('LIMIT_GLOBAL_PER_DAY', 300), // all conversations together (needs Upstash, see below)
   maxInputChars: num('MAX_INPUT_CHARS', 400), // longer texts are cut
-  historyMessages: num('HISTORY_MESSAGES', 8), // earlier turns the model sees
+  historyMessages: num('HISTORY_MESSAGES', 12), // earlier turns the model sees
   historyChars: num('HISTORY_CHARS', 1200), // per earlier message
 }
 
@@ -67,13 +67,13 @@ export async function checkGlobal(): Promise<Verdict> {
   return { ok: true }
 }
 
-function textOf(message: ModelMessage): string {
+export function textOf(message: ModelMessage): string {
   if (typeof message.content === 'string') return message.content
   if (!Array.isArray(message.content)) return ''
   return message.content.map((part) => ('text' in part && typeof part.text === 'string' ? part.text : '')).join('')
 }
 
-const JOIN_CODE = /^(\[[^\]]*\]\s*)?K-[A-Z0-9]{4,10}\s*$/
+export const JOIN_CODE = /^(\[[^\]]*\]\s*)?K-[A-Z0-9]{4,10}\s*$/
 
 /**
  * Shrinks what the model reads: starts after the latest join code (texting it again = fresh chat), keeps the last few

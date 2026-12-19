@@ -2,13 +2,14 @@
   "name": "linkedout",
   "version": "0.1.0",
   "private": true,
-  "description": "Kill LinkedIn Premium: a prospecting and networking agent you text on iMessage. Built on Keiki + Monid.",
+  "description": "Kill LinkedIn Sales Navigator: an agent you text on iMessage that picks the right person to contact, finds their email and drafts the intro. Built on Keiki + Monid.",
   "license": "MIT",
   "scripts": {
     "dev": "next dev -p 3000",
     "build": "next build",
     "start": "next start",
     "typecheck": "tsc --noEmit",
+    "test": "tsx --test test/*.test.ts",
     "try": "tsx scripts/try.ts"
   },
   "engines": {
