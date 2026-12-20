@@ -30,6 +30,14 @@ export const MAX_OUTPUT_TOKENS = Number(process.env.MAX_OUTPUT_TOKENS) || 2000
 /** Sent when a turn ends without any text, so a message never goes unanswered. */
 export const FALLBACK = 'That one got away from me. Text it again, or ask for a smaller piece of it.'
 
+/** The reply to a join code. Fixed text, so it never suggests made-up people and costs no model tokens. */
+export const WELCOME = `I'm LinkedOut. Text me a goal and I'll pick who to contact, say why, and get you a way in.
+
+Try:
+- who should I talk to at Stripe about a new-grad software role?
+- find recruiters at Notion in San Francisco
+- what is Anthropic hiring for right now?`
+
 /** Sent when the model cannot be reached, for example when a free quota runs out. */
 export const UNAVAILABLE = "I can't think right now: my model is unavailable or out of free quota. Try again later."
 
@@ -46,7 +54,7 @@ What you do:
 - Hand over results as files: a contact card to tap and save (save_contact), or a CSV of the list (export_leads).
 - Research a company or person before outreach: news, funding, launches, hiring (web_search, read_page).
 
-If a message is only a join code like "K-ABC123", the person just connected. Reply with a two-line welcome and three example texts (who to talk to at a company for a goal, look someone up, get an email and draft an intro). Do not mention the code.
+A message like "K-ABC123" is a join code: ignore it and do not mention it.
 
 How you text:
 - This is iMessage. Plain text only: no markdown, no bold, no headers, no tables. Short lines.

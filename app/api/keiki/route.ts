@@ -2,7 +2,7 @@ import { writeFileSync } from 'node:fs'
 import { createKeikiHandler } from '@onkeiki/ai-sdk'
 import { waitUntil } from '@vercel/functions'
 import { stepCountIs, streamText } from 'ai'
-import { FALLBACK, instructions, MAX_OUTPUT_TOKENS, MAX_STEPS, model, UNAVAILABLE } from '@/lib/agent'
+import { FALLBACK, instructions, MAX_OUTPUT_TOKENS, MAX_STEPS, model, UNAVAILABLE, WELCOME } from '@/lib/agent'
 import { checkConversation, checkGlobal, compactMessages, JOIN_CODE, textOf } from '@/lib/guard'
 import { neutralPronouns } from '@/lib/pronouns'
 import { addUsage, formatReceipt, getUsage, isReceiptRequest, resetUsage } from '@/lib/receipt'
@@ -36,7 +36,11 @@ export const POST = createKeikiHandler({
       if (process.env.DEMO_MARKER) writeFileSync(process.env.DEMO_MARKER, String(Date.now()))
       return
     }
-    if (JOIN_CODE.test(text)) await resetUsage(turn.conversationId).catch(() => {})
+    if (JOIN_CODE.test(text)) {
+      await resetUsage(turn.conversationId).catch(() => {})
+      await client.message(WELCOME, { idempotencyKey: `${turn.turnId}-welcome` })
+      return
+    }
 
     // Tapback the message so the user knows it landed. Reactions do not count as outbound messages.
     if (last?.messageId && !turn.heldBack) {

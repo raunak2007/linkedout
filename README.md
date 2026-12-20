@@ -4,6 +4,8 @@
 
 Sales Navigator gives you a list of people. LinkedOut tells you **which one to contact**. Text it a goal over iMessage and it reads the top profiles side by side, picks one, says why it ruled out the others, finds a work email, writes the intro and sends you a contact card to tap and save.
 
+**Try it:** text `K-U6VNX3` to **+1 (779) 625-1378** from an iPhone, then ask "who should I talk to at [company] about [goal]?" The number is Keiki's shared line; the code connects you to LinkedOut. This hosted copy runs on free tiers (Gemini instead of the demo's Claude, and about seven of those questions a day across everyone), so your messages go to Google, which may use them to improve its products.
+
 ```
 you:  who should I talk to at Anthropic about new-grad ML roles?
 you:  get their work email
