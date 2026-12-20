@@ -75,7 +75,9 @@ npx @onkeiki/cli init --dispatch-url https://<tunnel>/api/keiki   # terminal 3: 
 
 `init` signs you in to Keiki, points an external-harness agent at the URL and writes `KEIKI_SIGNING_SECRET` to `.env.local`. Restart `npm run dev`, attach an iMessage line to the agent in the Keiki dashboard, and text it.
 
-To deploy instead: push to Vercel, set the same env vars there and rerun `init` with your `https://<app>.vercel.app/api/keiki` URL.
+To deploy instead, import the repo on Vercel, set `MONID_API_KEY` and `KEIKI_SIGNING_SECRET`, and rerun `init` with your `https://<app>.vercel.app/api/keiki` URL.
+
+With no model key set, a deployment uses `openai/gpt-4.1-mini` on [Vercel AI Gateway](https://vercel.com/docs/ai-gateway)'s monthly free credit. Claude is not on that free tier, so set `ANTHROPIC_API_KEY` to run the model used in the demo and the measurements above. `AI_GATEWAY_MODEL` picks any other gateway model and overrides provider keys.
 
 ## Record the demo automatically
 

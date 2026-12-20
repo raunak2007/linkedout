@@ -1,11 +1,23 @@
 import { anthropic } from '@ai-sdk/anthropic'
 import { openai } from '@ai-sdk/openai'
+import type { LanguageModel } from 'ai'
 
-// Uses Claude when ANTHROPIC_API_KEY is set, otherwise OpenAI. Defaults to the cheaper model of each;
-// override with MODEL (e.g. claude-sonnet-5-5 for better drafts at about 3x the cost).
-export const model = process.env.ANTHROPIC_API_KEY
-  ? anthropic(process.env.MODEL || 'claude-haiku-5-5')
-  : openai(process.env.MODEL || 'gpt-4.1-mini')
+/** On Vercel AI Gateway's free tier, so a deployment can run without anyone's own model key. */
+export const FREE_MODEL = 'openai/gpt-4.1-mini'
+
+/**
+ * Picks who pays for the model. AI_GATEWAY_MODEL always wins, so a deployment that sets it never touches a provider key.
+ * Otherwise Claude with ANTHROPIC_API_KEY, OpenAI with OPENAI_API_KEY (MODEL overrides either default), and with no key
+ * at all the free model through Vercel AI Gateway, which signs in with the deployment's own identity.
+ */
+export function chooseModel(env: Record<string, string | undefined>): LanguageModel {
+  if (env.AI_GATEWAY_MODEL) return env.AI_GATEWAY_MODEL
+  if (env.ANTHROPIC_API_KEY) return anthropic(env.MODEL || 'claude-haiku-5-5')
+  if (env.OPENAI_API_KEY) return openai(env.MODEL || 'gpt-4.1-mini')
+  return FREE_MODEL
+}
+
+export const model = chooseModel(process.env)
 
 // Hard caps per text: model steps (each tool round is one) and output tokens per step. The output cap also covers
 // reasoning and tool arguments, so a CSV export needs far more room than the short reply does.
@@ -14,6 +26,9 @@ export const MAX_OUTPUT_TOKENS = Number(process.env.MAX_OUTPUT_TOKENS) || 2000
 
 /** Sent when a turn ends without any text, so a message never goes unanswered. */
 export const FALLBACK = 'That one got away from me. Text it again, or ask for a smaller piece of it.'
+
+/** Sent when the model cannot be reached, for example when a free quota runs out. */
+export const UNAVAILABLE = "I can't think right now: my model is unavailable or out of free quota. Try again later."
 
 export const instructions = `You are LinkedOut, a networking and prospecting assistant people text instead of paying for LinkedIn Premium or Sales Navigator.
 

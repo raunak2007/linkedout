@@ -2,7 +2,7 @@ import { writeFileSync } from 'node:fs'
 import { createKeikiHandler } from '@onkeiki/ai-sdk'
 import { waitUntil } from '@vercel/functions'
 import { stepCountIs, streamText } from 'ai'
-import { FALLBACK, instructions, MAX_OUTPUT_TOKENS, MAX_STEPS, model } from '@/lib/agent'
+import { FALLBACK, instructions, MAX_OUTPUT_TOKENS, MAX_STEPS, model, UNAVAILABLE } from '@/lib/agent'
 import { checkConversation, checkGlobal, compactMessages, JOIN_CODE, textOf } from '@/lib/guard'
 import { neutralPronouns } from '@/lib/pronouns'
 import { addUsage, formatReceipt, getUsage, isReceiptRequest, resetUsage } from '@/lib/receipt'
@@ -92,6 +92,11 @@ export const POST = createKeikiHandler({
       onStepFinish: ({ toolCalls, text }) => {
         for (const call of toolCalls) console.log(`🔧 ${call.toolName} ${JSON.stringify(call.input)}`)
         if (text.trim()) console.log(`💬 LinkedOut: ${text.trim().replace(/\n+/g, ' / ')}`)
+      },
+      // Keiki only records a failed turn, so without this the text would go unanswered.
+      onError: async ({ error }) => {
+        console.error('⚠️ model error', error instanceof Error ? error.message : error)
+        if (!abortSignal.aborted) await client.message(UNAVAILABLE, { idempotencyKey: `${turn.turnId}-unavailable` }).catch(() => {})
       },
       onFinish: async ({ totalUsage, steps }) => {
         track({ tokensIn: totalUsage.inputTokens ?? 0, tokensOut: totalUsage.outputTokens ?? 0 })

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { afterEach, test } from 'node:test'
+import { chooseModel, FREE_MODEL } from '../lib/agent'
 import { toCsv, toVCard, ungrounded } from '../lib/files'
 import { guessesPronouns } from '../lib/pronouns'
 import { addUsage, formatReceipt, getUsage, isReceiptRequest, resetUsage } from '../lib/receipt'
@@ -101,4 +102,15 @@ test('short links count as found, and files get full ones', () => {
 test('guessed pronouns are caught, ordinary words are not', () => {
   for (const t of ['Her profile says', 'ask him', 'if she replies']) assert.ok(guessesPronouns(t), t)
   for (const t of ['Their profile', 'Sheila at Hershey', 'the history there']) assert.ok(!guessesPronouns(t), t)
+})
+
+test('a deployment without model keys uses the free gateway model, and AI_GATEWAY_MODEL beats a Claude key', () => {
+  const id = (env: Record<string, string>) => {
+    const m = chooseModel(env)
+    return typeof m === 'string' ? m : `${m.provider} ${m.modelId}`
+  }
+  assert.equal(id({}), FREE_MODEL)
+  assert.equal(id({ ANTHROPIC_API_KEY: 'k', AI_GATEWAY_MODEL: 'openai/gpt-4.1-mini' }), 'openai/gpt-4.1-mini')
+  assert.match(id({ ANTHROPIC_API_KEY: 'k' }), /^anthropic.* claude-haiku-5-5$/)
+  assert.match(id({ OPENAI_API_KEY: 'k' }), /^openai.* gpt-4\.1-mini$/)
 })
