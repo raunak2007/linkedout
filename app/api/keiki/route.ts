@@ -4,6 +4,7 @@ import { waitUntil } from '@vercel/functions'
 import { stepCountIs, streamText } from 'ai'
 import { FALLBACK, instructions, MAX_OUTPUT_TOKENS, MAX_STEPS, model } from '@/lib/agent'
 import { checkConversation, checkGlobal, compactMessages, JOIN_CODE, textOf } from '@/lib/guard'
+import { neutralPronouns } from '@/lib/pronouns'
 import { addUsage, formatReceipt, getUsage, isReceiptRequest, resetUsage } from '@/lib/receipt'
 import { makeTools } from '@/lib/tools'
 
@@ -38,7 +39,7 @@ export const POST = createKeikiHandler({
     if (JOIN_CODE.test(text)) await resetUsage(turn.conversationId).catch(() => {})
 
     // Tapback the message so the user knows it landed. Reactions do not count as outbound messages.
-    if (last?.messageId) {
+    if (last?.messageId && !turn.heldBack) {
       void client.action({ action: 'react', messageId: last.messageId, emoji: 'like' }, { idempotencyKey: `${turn.turnId}-ack` }).catch(() => {})
     }
 
@@ -64,6 +65,8 @@ export const POST = createKeikiHandler({
       conversation: compact.map(textOf).join('\n'),
       onRun: ({ ok, costUsd }) => track({ calls: 1, failed: ok ? 0 : 1, dataUsd: costUsd }),
       sendFile: async ({ filename, contentType, text }) => {
+        // Keiki's dashboard preview holds replies back and fails the whole turn on any channel action.
+        if (turn.heldBack) return false
         const sent = await client.sendFile({
           data: new TextEncoder().encode(text),
           filename,
@@ -84,6 +87,7 @@ export const POST = createKeikiHandler({
       maxOutputTokens: MAX_OUTPUT_TOKENS,
       stopWhen: stepCountIs(MAX_STEPS),
       prepareStep,
+      experimental_transform: neutralPronouns(model),
       abortSignal,
       onStepFinish: ({ toolCalls, text }) => {
         for (const call of toolCalls) console.log(`🔧 ${call.toolName} ${JSON.stringify(call.input)}`)

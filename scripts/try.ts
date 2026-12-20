@@ -14,6 +14,7 @@ config({ path: '.env.local' })
 const { FALLBACK, instructions, model, MAX_STEPS, MAX_OUTPUT_TOKENS } = await import('../lib/agent')
 const { compactMessages, textOf } = await import('../lib/guard')
 const { makeTools } = await import('../lib/tools')
+const { neutralize } = await import('../lib/pronouns')
 const { addUsage, formatReceipt, getUsage, isReceiptRequest } = await import('../lib/receipt')
 
 const history: ModelMessage[] = []
@@ -48,7 +49,7 @@ async function send(text: string) {
   for (const step of result.steps) {
     for (const call of step.toolCalls) console.log(`  [tool] ${call.toolName} ${JSON.stringify(call.input)}`)
   }
-  const reply = result.text.trim() || FALLBACK
+  const reply = (await neutralize(result.text.trim(), model)) || FALLBACK
   await addUsage(CHAT, { tokensIn: result.totalUsage.inputTokens ?? 0, tokensOut: result.totalUsage.outputTokens ?? 0 })
   history.push({ role: 'assistant', content: reply })
   console.log(`\nLinkedOut: ${reply}\n  (tokens in ${result.totalUsage.inputTokens} / out ${result.totalUsage.outputTokens})\n`)

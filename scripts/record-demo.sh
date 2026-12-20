@@ -96,6 +96,9 @@ RAW="demo/raw-$(date +%H%M%S).mov"
 echo "Recording to $RAW …"
 screencapture -v -C -R"$REC_X,$SY,$REC_W,$SH" "$RAW" &
 REC_PID=$!
+REC_START=$(date +%s)
+CUES="demo/cues.tsv"; : > "$CUES"   # seconds into the recording: event, message (read by scripts/add-voiceover.py)
+cue() { printf '%s\t%s\t%s\n' "$(( $(date +%s) - REC_START ))" "$1" "$2" >> "$CUES"; }
 trap 'kill -INT $REC_PID 2>/dev/null || true' EXIT
 sleep 3
 
@@ -103,6 +106,7 @@ for msg in "${MESSAGES[@]}"; do
   [ -n "$msg" ] || continue
   echo "→ $msg"
   before=$(marker_time)
+  cue sent "$msg"
   send_imessage "$msg"
   # Wait for the agent to finish its reply (up to 3 minutes), then give iMessage time to deliver it.
   for _ in $(seq 1 180); do
@@ -110,6 +114,7 @@ for msg in "${MESSAGES[@]}"; do
     sleep 1
   done
   [ "$(marker_time)" = "$before" ] && echo "  (no reply marker after 3 min, moving on)"
+  cue replied "$msg"
   sleep 7
 done
 

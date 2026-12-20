@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { afterEach, test } from 'node:test'
 import { toCsv, toVCard, ungrounded } from '../lib/files'
+import { guessesPronouns } from '../lib/pronouns'
 import { addUsage, formatReceipt, getUsage, isReceiptRequest, resetUsage } from '../lib/receipt'
 import { makeTools, type OutFile } from '../lib/tools'
 
@@ -89,4 +90,15 @@ test('files go out only with details found in the chat', async () => {
   assert.match((await call(tools.save_contact, { name: 'Ana Silva', email: 'ana.silva@b.co' })).error, /never found/)
   assert.deepEqual(await call(tools.save_contact, { name: 'Ana Silva', email: 'ana@b.co' }), { sent: 'ana-silva.vcf' })
   assert.equal(sent.length, 1)
+})
+
+test('short links count as found, and files get full ones', () => {
+  const lead = { name: 'Ana Silva', linkedinUrl: 'linkedin.com/in/ana' }
+  assert.deepEqual(ungrounded({ ...lead, linkedinUrl: 'https://www.linkedin.com/in/ana' }, 'Ana Silva\nlinkedin.com/in/ana'), [])
+  assert.match(toVCard(lead), /URL:https:\/\/linkedin\.com\/in\/ana/)
+})
+
+test('guessed pronouns are caught, ordinary words are not', () => {
+  for (const t of ['Her profile says', 'ask him', 'if she replies']) assert.ok(guessesPronouns(t), t)
+  for (const t of ['Their profile', 'Sheila at Hershey', 'the history there']) assert.ok(!guessesPronouns(t), t)
 })

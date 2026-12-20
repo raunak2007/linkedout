@@ -12,6 +12,9 @@ export type Lead = {
 
 const vcardText = (s: string) => s.replace(/\\/g, '\\\\').replace(/\r?\n|\r/g, '\\n').replace(/([,;])/g, '\\$1')
 
+/** Replies show links without https:// to stay short; files need the whole thing. */
+const fullUrl = (url: string) => (/^https?:\/\//.test(url) ? url : `https://${url}`)
+
 export function toVCard(lead: Lead): string {
   const words = lead.name.trim().split(/\s+/)
   const last = words.length > 1 ? words.pop()! : ''
@@ -19,7 +22,7 @@ export function toVCard(lead: Lead): string {
   if (lead.company) lines.push(`ORG:${vcardText(lead.company)}`)
   if (lead.title) lines.push(`TITLE:${vcardText(lead.title)}`)
   if (lead.email) lines.push(`EMAIL;TYPE=WORK:${vcardText(lead.email)}`)
-  if (lead.linkedinUrl) lines.push(`URL:${vcardText(lead.linkedinUrl)}`)
+  if (lead.linkedinUrl) lines.push(`URL:${vcardText(fullUrl(lead.linkedinUrl))}`)
   const note = ['Found with LinkedOut', lead.email && !lead.emailVerified ? 'email not verified' : ''].filter(Boolean).join('; ')
   lines.push(`NOTE:${vcardText(note)}`, 'END:VCARD')
   return lines.join('\r\n') + '\r\n'
@@ -33,7 +36,7 @@ function cell(value: unknown): string {
 }
 
 export function toCsv(leads: Lead[]): string {
-  const rows = leads.map((l) => [l.name, l.title, l.company, l.location, l.linkedinUrl, l.email, l.email ? (l.emailVerified ? 'yes' : 'no') : ''])
+  const rows = leads.map((l) => [l.name, l.title, l.company, l.location, l.linkedinUrl && fullUrl(l.linkedinUrl), l.email, l.email ? (l.emailVerified ? 'yes' : 'no') : ''])
   return [['name', 'title', 'company', 'location', 'linkedin_url', 'email', 'email_verified'], ...rows].map((r) => r.map(cell).join(',')).join('\r\n') + '\r\n'
 }
 
@@ -45,6 +48,7 @@ export const fileName = (name: string, ext: string) =>
  * Returns what is not, so a model slip cannot put an invented address in someone's contacts.
  */
 export function ungrounded(lead: Lead, evidence: string): string[] {
-  const haystack = evidence.toLowerCase()
-  return [lead.name, lead.email, lead.linkedinUrl].filter((v): v is string => !!v && !haystack.includes(v.toLowerCase().replace(/\/+$/, '')))
+  const plain = (s: string) => s.toLowerCase().replace(/https?:\/\/(www\.)?/g, '').replace(/\/+$/, '')
+  const haystack = plain(evidence)
+  return [lead.name, lead.email, lead.linkedinUrl].filter((v): v is string => !!v && !haystack.includes(plain(v)))
 }
