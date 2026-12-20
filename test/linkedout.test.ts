@@ -111,6 +111,7 @@ test('a deployment without model keys uses the free gateway model, and AI_GATEWA
   }
   assert.equal(id({}), FREE_MODEL)
   assert.equal(id({ ANTHROPIC_API_KEY: 'k', AI_GATEWAY_MODEL: 'openai/gpt-4.1-mini' }), 'openai/gpt-4.1-mini')
+  assert.match(id({ ANTHROPIC_API_KEY: 'k', GOOGLE_GENERATIVE_AI_API_KEY: 'k' }), /^google.* gemini-3\.5-flash-lite$/)
   assert.match(id({ ANTHROPIC_API_KEY: 'k' }), /^anthropic.* claude-haiku-5-5$/)
   assert.match(id({ OPENAI_API_KEY: 'k' }), /^openai.* gpt-4\.1-mini$/)
 })

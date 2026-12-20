@@ -77,7 +77,7 @@ npx @onkeiki/cli init --dispatch-url https://<tunnel>/api/keiki   # terminal 3: 
 
 To deploy instead, import the repo on Vercel, set `MONID_API_KEY` and `KEIKI_SIGNING_SECRET`, and rerun `init` with your `https://<app>.vercel.app/api/keiki` URL.
 
-With no model key set, a deployment uses `openai/gpt-4.1-mini` on [Vercel AI Gateway](https://vercel.com/docs/ai-gateway)'s monthly free credit. Claude is not on that free tier, so set `ANTHROPIC_API_KEY` to run the model used in the demo and the measurements above. `AI_GATEWAY_MODEL` picks any other gateway model and overrides provider keys.
+With no model key set, a deployment uses `openai/gpt-4.1-mini` on [Vercel AI Gateway](https://vercel.com/docs/ai-gateway)'s monthly free credit, which Vercel releases once a card is on file. To host it free without a card, set `GOOGLE_GENERATIVE_AI_API_KEY` from [Google AI Studio](https://aistudio.google.com/apikey); it runs `gemini-3.5-flash-lite`, and on that free tier Google may use the content to improve its products. Claude is on neither free tier, so set `ANTHROPIC_API_KEY` to run the model used in the demo and the measurements above. `AI_GATEWAY_MODEL` picks any other gateway model and overrides provider keys.
 
 ## Record the demo automatically
 

@@ -1,4 +1,5 @@
 import { anthropic } from '@ai-sdk/anthropic'
+import { google } from '@ai-sdk/google'
 import { openai } from '@ai-sdk/openai'
 import type { LanguageModel } from 'ai'
 
@@ -7,11 +8,13 @@ export const FREE_MODEL = 'openai/gpt-4.1-mini'
 
 /**
  * Picks who pays for the model. AI_GATEWAY_MODEL always wins, so a deployment that sets it never touches a provider key.
- * Otherwise Claude with ANTHROPIC_API_KEY, OpenAI with OPENAI_API_KEY (MODEL overrides either default), and with no key
+ * Next is Gemini with GOOGLE_GENERATIVE_AI_API_KEY, ahead of the others because its free tier needs no card.
+ * Otherwise Claude with ANTHROPIC_API_KEY, OpenAI with OPENAI_API_KEY (MODEL overrides any default), and with no key
  * at all the free model through Vercel AI Gateway, which signs in with the deployment's own identity.
  */
 export function chooseModel(env: Record<string, string | undefined>): LanguageModel {
   if (env.AI_GATEWAY_MODEL) return env.AI_GATEWAY_MODEL
+  if (env.GOOGLE_GENERATIVE_AI_API_KEY) return google(env.MODEL || 'gemini-3.5-flash-lite')
   if (env.ANTHROPIC_API_KEY) return anthropic(env.MODEL || 'claude-haiku-5-5')
   if (env.OPENAI_API_KEY) return openai(env.MODEL || 'gpt-4.1-mini')
   return FREE_MODEL
